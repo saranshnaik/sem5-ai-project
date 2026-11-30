@@ -1,0 +1,12 @@
+# Dependencies for the Tiny-NeRF notebook (CPU only). PyTorch (needed by lpips) is installed
+# separately in the Dockerfile from the CPU wheel index.
+jupyterlab
+ipywidgets
+tensorflow-cpu
+numpy
+matplotlib
+imageio
+scikit-image
+pandas
+tqdm
+lpips
