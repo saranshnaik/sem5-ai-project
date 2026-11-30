@@ -1,0 +1,12 @@
+.git
+.github
+scripts
+*.pdf
+*.rar
+*.zip
+.env
+.env.*
+!.env.example
+# the notebook and dataset are mounted, never baked in
+*.ipynb
+my_dataset
