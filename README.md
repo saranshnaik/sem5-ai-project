@@ -1,180 +1,91 @@
-# Neural Radiance Field for Novel View Synthesis
+# Tiny-NeRF: Neural Radiance Field for Novel View Synthesis
 
-A small-scale implementation of a **Neural Radiance Field (NeRF)** for **novel view synthesis**, developed as an Artificial Intelligence (CS367) project. The project reconstructs a continuous volumetric representation of a 3D scene from a sparse collection of 2D images and camera poses, and uses the learned representation to render previously unseen viewpoints.
+A small-scale NeRF in TensorFlow that learns a 3D scene from 60 low-resolution photos and renders it from camera angles it has never seen, run as a notebook in a ready-made Jupyter container.
 
-The implementation is based on the foundational NeRF work by Mildenhall et al. and was developed in **TensorFlow** using a custom dataset of 60 images at 100 × 100 resolution. The project was designed as a practical, resource-conscious implementation of the core NeRF pipeline.
+[![docker](https://github.com/saranshnaik/sem5-ai-project/actions/workflows/docker.yml/badge.svg)](https://github.com/saranshnaik/sem5-ai-project/actions/workflows/docker.yml)
+![Jupyter](https://img.shields.io/badge/notebook-Jupyter-F37626)
+![TensorFlow](https://img.shields.io/badge/TensorFlow-CPU-FF6F00)
+![Docker](https://img.shields.io/badge/docker-ready-2496ED)
 
-## Overview
+## Demo
 
-NeRF represents a scene as a continuous function approximated by a neural network. Given a 3D position, the network predicts the scene's volumetric density and color. Camera rays are sampled through the scene, and the resulting samples are composited using differentiable volume rendering to reconstruct an image.
+The notebook renders a held-out test view and a 360° fly-around (120 frames assembled into a 30 FPS MP4) and has an interactive viewer with `theta`, `phi` and `radius` sliders. No images are committed here: N/A. The learning curve is in the Results section.
 
-This project implements a simplified NeRF architecture and demonstrates:
+## Problem
 
-- 3D scene representation using an MLP
-- Positional encoding of spatial coordinates
-- Camera-ray generation
-- Volumetric rendering
-- Neural scene optimization using image reconstruction loss
-- Novel-view rendering
-- Quantitative evaluation using PSNR, SSIM, and LPIPS
-- 360-degree novel-view video generation
+A NeRF stores a scene as a neural network: give it a 3D position and it returns a colour and a density, and rendering a view means integrating along camera rays. This project (CS367, Artificial Intelligence) implements the core of Mildenhall et al.'s NeRF in a form that trains on an ordinary computer: 100 × 100 images, a view-independent MLP and 2000 iterations.
 
-## Key Results
+## Features
 
-The model was trained for **2000 iterations** on a held-out test view.
+- Positional encoding of 3D coordinates (63-dimensional input)
+- MLP with 8 hidden layers of 256 units, ReLU and a skip connection after the 4th layer, outputting RGB + density
+- Differentiable volume rendering along camera rays (64 samples per ray, near 0.5, far 3.5)
+- Evaluation with PSNR, SSIM and LPIPS on a held-out view
+- Novel-view rendering, an interactive spherical-camera viewer and a 120-frame 360° video
 
-| Metric | Final Result |
-|---|---:|
-| **PSNR** | **24.573 dB** |
-| **SSIM** | **0.863** |
-| **LPIPS** | **0.1644** |
+## Architecture
 
-The rendered test view successfully reconstructs the overall geometry, color, and structure of the scene. The trained model was also used to generate a smooth **360° video containing 120 novel views** from interpolated spherical camera poses.
-
-These results are reported in the accompanying project report.
-
-## Model Architecture
-
-The implemented model is a simplified, **view-independent NeRF**.
-
-Unlike the original NeRF formulation, which takes both 3D position and viewing direction as inputs, this implementation uses only the 3D spatial position and its positional encoding:
-
-```text
-x → Positional Encoding → MLP → (R, G, B, σ)
+```mermaid
+flowchart LR
+    D["Dataset<br/>60 images + transforms.json"] --> R["Ray generation<br/>(poses, focal length)"]
+    R --> S["Sample 64 points per ray"] --> PE["Positional encoding<br/>3 + 3·2·10 = 63"] --> M["MLP 8×256, skip at layer 4<br/>→ (R, G, B, σ)"]
+    M --> V["Volume rendering"] --> L["Loss vs. image (MSE), Adam 5e-4"]
+    V --> E["PSNR / SSIM / LPIPS"] --> N["Novel views + 360° video"]
 ```
 
-The model therefore represents a predominantly **Lambertian** scene and does not explicitly model view-dependent effects such as specular reflections.
+The model is deliberately simplified: it uses position only (no viewing direction), so it represents a mostly diffuse scene and does not model reflections. Training picks one image per iteration and uses all 10,000 of its rays.
 
-### MLP
+## Tech stack
 
-- **8 fully-connected hidden layers**
-- **256 neurons per hidden layer**
-- **ReLU activation**
-- **Skip connection after the 4th hidden layer**
-- **4-dimensional output:** RGB color + volume density
-- **Input dimension:** 63
+| Part | Choice |
+|---|---|
+| Model | TensorFlow (CPU) |
+| Metrics | scikit-image (SSIM), `lpips` + PyTorch CPU (LPIPS) |
+| Notebook | JupyterLab, ipywidgets, matplotlib, imageio, pandas, tqdm |
+| Docker | `python:3.11-slim`, CPU-only, non-root user (uid 10001); notebook and dataset are mounted, never baked in |
+| CI | GitHub Actions: build the image, validate the notebook and start JupyterLab on push, pull request and monthly |
 
-The 63-dimensional input consists of the original 3D coordinate plus its positional encoding:
+## Quickstart (Docker)
 
-```text
-3 + (3 × 2 × 10) = 63
+The notebook was written for Google Colab and expects the dataset at `/content/my_dataset/28ecfec9d0854d27a02866f870b8a7ba` (a folder with the images and `transforms.json`). The dataset is **not** in this repository. Mount yours at exactly that path and the notebook runs unchanged:
+
+```bash
+git clone https://github.com/saranshnaik/sem5-ai-project.git && cd sem5-ai-project
+docker build -t nerf-notebook:local .
+docker run --rm -p 8888:8888 -e JUPYTER_TOKEN=choose-a-token -v "$PWD:/home/app/work" -v "/path/to/dataset:/content/my_dataset/28ecfec9d0854d27a02866f870b8a7ba:ro" nerf-notebook:local
 ```
 
-The architecture and skip connection are documented in the project report.
+Open http://localhost:8888/lab?token=choose-a-token and run `AIProjNew.ipynb`. Without a dataset the container still starts, but the notebook cells that load the data will fail. Skip the first cells (they unpack a `.rar` on Colab and install `lpips`, which the image already has).
 
-## Positional Encoding
+Smoke test (validates the notebook, compiles every code cell, imports the libraries, starts JupyterLab; it does not train anything):
 
-Standard MLPs tend to learn low-frequency functions more easily. NeRF addresses this limitation by mapping spatial coordinates into a higher-dimensional representation using sinusoidal positional encoding.
-
-This project uses:
-
-```text
-L = 10
+```bash
+sh scripts/smoke-test.sh
 ```
 
-For each spatial coordinate, sine and cosine functions at progressively increasing frequencies are applied. The original coordinate is also retained, resulting in the 63-dimensional network input.
+## Local development (without Docker)
 
-```text
-γ(p) = [p,
-        sin(2⁰p), cos(2⁰p),
-        sin(2¹p), cos(2¹p),
-        ...
-        sin(2⁹p), cos(2⁹p)]
+Python 3.11 with Jupyter. Or use Google Colab, as the original work did.
+
+```bash
+python -m venv venv && source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements-docker.txt
+jupyter lab AIProjNew.ipynb
 ```
 
-The implementation and resulting input dimensionality are described in the report.
-
-## Volume Rendering
-
-For each pixel, a camera ray is generated and sampled at multiple points between a near and far plane.
-
-The implementation uses:
+## Project structure
 
 ```text
-N_samples = 64
-NEAR_PLANE = 0.5
-FAR_PLANE  = 3.5
+AIProjNew.ipynb       the whole implementation (13 cells): data loading, NeRF, training, evaluation, rendering
+AI NeRF Report.pdf    project report (method, experiments, analysis)
+AI NeRF PPT.pdf       presentation slides
+requirements-docker.txt, Dockerfile, scripts/smoke-test.sh, .github/workflows/docker.yml
 ```
 
-The RGB values and densities predicted at sampled points are combined using the standard NeRF volume-rendering formulation.
+## Results / metrics
 
-In simplified form:
-
-```text
-C(r) = Σ Ti (1 - exp(-σi δi)) ci
-```
-
-where:
-
-- `σi` is the predicted volume density
-- `ci` is the predicted RGB color
-- `δi` is the distance between adjacent samples
-- `Ti` is the accumulated transmittance
-
-The report describes the continuous volume-rendering equation and its discretized implementation.
-
-## Dataset
-
-The project uses a custom dataset containing:
-
-- **60 RGB images**
-- Resolution: **100 × 100**
-- Associated camera poses
-- Camera focal length: approximately **86.60**
-- Camera metadata stored in `transforms.json`
-
-The final image was held out as the test view:
-
-```text
-59 images → Training
-1 image   → Testing
-```
-
-The dataset was loaded and processed in Google Colab. The report documents the dataset and train/test split.
-
-## Training
-
-The model is trained using the **Adam optimizer** with:
-
-```text
-Learning rate = 5 × 10⁻⁴
-Iterations    = 2000
-Samples/ray   = 64
-Near plane    = 0.5
-Far plane     = 3.5
-```
-
-The reconstruction objective is based on the squared error between the rendered RGB values and the ground-truth image:
-
-```text
-Loss = Σ ||Ĉ(r) - C(r)||²
-```
-
-The report describes an **image-batching** training strategy in which a training image is randomly selected at each iteration and all 10,000 rays from that 100 × 100 image are used for the update.
-
-## Evaluation
-
-Three metrics are used to evaluate the reconstructed test view.
-
-### PSNR
-
-**Peak Signal-to-Noise Ratio** measures reconstruction fidelity.
-
-**Higher is better.**
-
-### SSIM
-
-**Structural Similarity Index** measures structural similarity between the rendered and ground-truth images.
-
-**Higher is better.**
-
-### LPIPS
-
-**Learned Perceptual Image Patch Similarity** measures perceptual similarity using a deep neural network.
-
-**Lower is better.**
-
-The progression reported in the project report is:
+Reported in the project report, on the held-out test view (59 training images, 1 test image):
 
 | Iteration | PSNR (dB) | SSIM | LPIPS |
 |---:|---:|---:|---:|
@@ -184,183 +95,22 @@ The progression reported in the project report is:
 | 1500 | 22.259 | 0.823 | 0.1715 |
 | 2000 | **24.573** | **0.863** | **0.1644** |
 
-The report notes rapid improvement during the first approximately 500 iterations, followed by noisier convergence.
+Fast improvement in the first ~500 iterations, then noisier convergence. These numbers come from the report; they were not re-run for this repository because the dataset is not included.
 
-## Novel View Synthesis
+## Limitations & roadmap
 
-After training, the model can render the learned scene from camera poses that were not present in the training set.
+- The dataset (60 images, 100 × 100, focal length about 86.6) is not in the repository, so the results cannot be reproduced from it alone.
+- View-independent, small-scale NeRF: no view-dependent effects, one test view, 2000 iterations, image-level batching instead of ray batching.
+- The notebook is a Colab export: it contains `!unzip` / `!unrar` / `!pip` commands and hard-coded `/content/...` paths.
+- Not executed in CI (needs the dataset); CI checks that the notebook is valid and compiles.
+- Roadmap: publish the dataset or a small sample, move paths to a config cell, add view-dependent colour, more iterations and a held-out test set of several views.
 
-The notebook includes an interactive spherical-camera renderer with controls for:
+## References
 
-- `theta`
-- `phi`
-- `radius`
+- B. Mildenhall, P. P. Srinivasan, M. Tancik, J. T. Barron, R. Ramamoorthi, R. Ng, "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis," *Communications of the ACM*, 65(1), 99–106, 2022.
+- Course CS367 (Artificial Intelligence) project report in this repository.
+- Authors: Arpit Jain and Saransh Naik.
 
-It also generates a 360° camera path consisting of **120 rendered frames**, which are assembled into an MP4 video at 30 FPS.
+## License
 
-The resulting video demonstrates that the model learned a continuous scene representation capable of producing smooth novel viewpoints. fileciteturn0file0L241-L257
-
-## Project Structure
-
-The repository primarily consists of the Colab notebook and supporting project assets:
-
-```text
-NeRF/
-├── AIProjNew.ipynb
-├── dataset/
-│   ├── transforms.json
-│   └── images/
-├── metric_log.csv
-├── video.mp4
-├── images/
-│   └── qualitative results
-└── README.md
-```
-
-> The exact dataset/output filenames may vary depending on how the Google Colab notebook is exported and how the repository is organized.
-
-## Notebook
-
-The main implementation is contained in:
-
-```text
-AIProjNew.ipynb
-```
-
-The notebook covers:
-
-1. Dataset extraction and loading
-2. Camera-pose processing
-3. Positional encoding
-4. NeRF MLP construction
-5. Ray generation
-6. Volume rendering
-7. Model training
-8. PSNR/SSIM/LPIPS evaluation
-9. Interactive novel-view rendering
-10. 360° video generation
-
-## Requirements
-
-The notebook was developed in **Google Colab** using:
-
-- **Python**
-- **TensorFlow 2.19.0**
-- **NumPy**
-- **Matplotlib**
-- **Pandas**
-- **ImageIO**
-- **scikit-image**
-- **LPIPS**
-- **PyTorch** (used by LPIPS)
-- **tqdm**
-- **ipywidgets**
-
-The report specifically identifies TensorFlow 2.19.0, LPIPS with the AlexNet backbone, and `skimage.metrics.structural_similarity` as part of the evaluation environment.
-
-## How to Run
-
-The project was implemented as a Google Colab notebook.
-
-### 1. Open the notebook
-
-Open:
-
-```text
-AIProjNew.ipynb
-```
-
-in Google Colab or another compatible Jupyter environment.
-
-### 2. Install dependencies
-
-The notebook installs the LPIPS dependency:
-
-```bash
-pip install lpips
-```
-
-The environment should also provide TensorFlow, NumPy, Matplotlib, ImageIO, scikit-image, Pandas, tqdm, and the other packages imported by the notebook.
-
-### 3. Provide the dataset
-
-The dataset should contain the scene images and:
-
-```text
-transforms.json
-```
-
-Update the dataset path in the notebook if necessary:
-
-```python
-dataset_path = "/content/my_dataset/..."
-```
-
-### 4. Run the notebook
-
-Execute the cells in order to:
-
-- Load the images and camera poses
-- Build the NeRF model
-- Train the model
-- Evaluate the reconstruction
-- Render novel viewpoints
-- Generate the 360° video
-
-## Implementation Notes
-
-This is intentionally a **small-scale and simplified NeRF implementation** rather than a full reproduction of every component of the original NeRF system.
-
-The main deviations described in the report are:
-
-- View-independent RGB prediction rather than view-dependent color
-- Simplified MLP architecture
-- Limited 100 × 100 image resolution
-- Small 60-image dataset
-- 2000 training iterations
-- Image-level batching rather than the original ray-batching strategy
-
-These choices make the implementation practical under limited computational resources while retaining the core principles of NeRF. fileciteturn0file0L66-L71
-
-## Reference
-
-The implementation is based on:
-
-> B. Mildenhall, P. P. Srinivasan, M. Tancik, J. T. Barron, R. Ramamoorthi, and R. Ng, “NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis,” *Communications of the ACM*, vol. 65, no. 1, pp. 99–106, Jan. 2022.
-
-The report cites the original NeRF work as the foundational reference for the implementation.
-
-## Project Report
-
-The repository is accompanied by a detailed report:
-
-```text
-AI NeRF Report.pdf
-```
-
-The report contains the methodology, architecture, mathematical formulation, experimental setup, quantitative results, qualitative analysis, and conclusions.
-
-## Conclusion
-
-This project demonstrates that a compact NeRF implementation can learn a coherent continuous 3D scene representation from a relatively small collection of 2D images.
-
-Despite the simplified architecture and constrained training setup, the model achieved:
-
-```text
-PSNR  = 24.573 dB
-SSIM  = 0.863
-LPIPS = 0.1644
-```
-
-and successfully generated novel views and a smooth 360° camera-path video. The results validate the core NeRF approach while illustrating the practical trade-offs involved in implementing it with limited computational resources.
-
-## Authors
-
-**Arpit Jain**  
-**Saransh Naik**  
-**Param Sonawane**
-
-Under the guidance of **Dr. Pratik Shah**
-
-**Department of Computer Science and Engineering**  
-**Indian Institute of Information Technology Vadodara, India**
+No license granted; all rights reserved.
