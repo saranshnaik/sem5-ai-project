@@ -1,0 +1,19 @@
+# Allowlist: ignore everything, then re-include only what is in the repo.
+/*
+!/.dockerignore
+!/.env.example
+!/.gitattributes
+!/.github/
+/.github/*
+!/.github/workflows/
+!/.gitignore
+!/AI NeRF PPT.pdf
+!/AI NeRF Report.pdf
+!/AIProjNew.ipynb
+!/Dockerfile
+!/README.md
+!/requirements-docker.txt
+!/scripts/
+
+# Generated inside the allowed folders
+.ipynb_checkpoints/
